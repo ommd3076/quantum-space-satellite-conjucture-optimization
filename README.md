@@ -1,6 +1,14 @@
-# Constellation Lab — Orbital Simulation & Optimization Research Platform
+# Constellation Lab
 
-Research-grade LEO Earth-observation satellite constellation simulation, visibility/resource modeling, classical optimization baselines, candidate adaptive scheduling algorithm (`SRA-RHR`), independent feasibility verification, and reproducible multi-seed experimentation.
+Constellation Lab is a research platform for simulating LEO Earth-observation satellite constellations and scheduling their observations. It covers visibility and resource modeling, classical optimization baselines, a candidate adaptive scheduler (`SRA-RHR`), independent feasibility verification, and reproducible multi-seed experiments.
+
+## Tech stack
+
+- **Language:** TypeScript (backend, frontend and tests), run with `tsx`
+- **Backend:** Express 4 scientific API (`server.ts`, `backend/src/`)
+- **Frontend:** React 19, Vite 8, Tailwind CSS 4, Three.js 3D view, motion, lucide-react icons
+- **Tests:** `node:test` suites for physics and optimization
+- **Experiments:** TypeScript runner in `experiments/` writing JSON artifacts
 
 ## Scientific Integrity & Scope
 - **Provisional Starting Problem (Not Historically Confirmed):** Physics-constrained design and adaptive scheduling of a LEO Earth-observation satellite constellation under limited observation windows, onboard energy/storage, downlink opportunities, and synthetic stochastic cloud/outage events.
