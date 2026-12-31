@@ -28,12 +28,20 @@ def screen_proximity_epoch(
     """Run O(N log N) cKDTree broad-phase + linear-relative-motion narrow-phase TCA refinement."""
     t0 = time.perf_counter()
     n_obj = len(object_ids)
+    if r_eci_km.ndim != 2 or r_eci_km.shape[1] != 3 or v_eci_km_s.shape != r_eci_km.shape:
+        raise ValueError("r_eci_km and v_eci_km_s must share shape (N, 3).")
+    if threshold_km < 0.0 or narrow_window_sec < 0.0:
+        raise ValueError("threshold_km and narrow_window_sec must be non-negative.")
+
     if n_obj < 2 or r_eci_km.shape[0] != n_obj:
         return {
             "status": "NO_PAIRS",
             "objects_screened": n_obj,
+            "objects_skipped_non_finite": 0,
             "threshold_km": threshold_km,
             "candidate_pairs_broad_phase": 0,
+            "pairs_within_threshold": 0,
+            "pairs_reported": 0,
             "close_approaches": [],
             "wall_time_ms": 0.0,
             "disclaimer": (
@@ -45,6 +53,24 @@ def screen_proximity_epoch(
     # Filter out any non-finite rows explicitly and report count
     valid_mask = np.all(np.isfinite(r_eci_km), axis=1) & np.all(np.isfinite(v_eci_km_s), axis=1)
     valid_indices = np.where(valid_mask)[0]
+    skipped_non_finite = int(n_obj - len(valid_indices))
+    if len(valid_indices) < 2:
+        return {
+            "status": "NO_PAIRS",
+            "objects_screened": int(len(valid_indices)),
+            "objects_skipped_non_finite": skipped_non_finite,
+            "threshold_km": threshold_km,
+            "candidate_pairs_broad_phase": 0,
+            "pairs_within_threshold": 0,
+            "pairs_reported": 0,
+            "close_approaches": [],
+            "wall_time_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+            "disclaimer": (
+                "DETERMINISTIC_GEOMETRIC_SCREENING_ONLY: Not collision probability (Pc) "
+                "or flight-safety conjunction warning."
+            ),
+        }
+
     r_valid = r_eci_km[valid_indices]
     v_valid = v_eci_km_s[valid_indices]
 
@@ -56,6 +82,8 @@ def screen_proximity_epoch(
     raw_pairs = tree.query_pairs(r=broad_radius_km, output_type="ndarray")
     tree_ms = (time.perf_counter() - t_tree0) * 1000.0
 
+    max_reported = max(0, int(max_reported_pairs))
+    total_within_threshold = 0
     close_approaches: List[Dict[str, Any]] = []
     if len(raw_pairs) > 0:
         i_idx = raw_pairs[:, 0]
@@ -72,9 +100,10 @@ def screen_proximity_epoch(
         rel_speed_km_s = np.sqrt(dv2)
 
         within = np.where(min_dist_km <= threshold_km)[0]
+        total_within_threshold = int(len(within))
         # Sort by closest approach distance ascending
         order = within[np.argsort(min_dist_km[within])]
-        for p_i in order[:max_reported_pairs]:
+        for p_i in order[:max_reported]:
             g_i = int(valid_indices[int(i_idx[p_i])])
             g_j = int(valid_indices[int(j_idx[p_i])])
             close_approaches.append({
@@ -93,12 +122,13 @@ def screen_proximity_epoch(
         "status": "COMPLETED",
         "method": "Broad-phase scipy.spatial.cKDTree + narrow-phase local linear TCA",
         "objects_screened": int(len(valid_indices)),
-        "objects_skipped_non_finite": int(n_obj - len(valid_indices)),
+        "objects_skipped_non_finite": skipped_non_finite,
         "naive_all_pairs_avoided": naive_pairs,
         "broad_phase_radius_km": round(broad_radius_km, 3),
         "threshold_km": threshold_km,
         "candidate_pairs_broad_phase": int(len(raw_pairs)),
-        "pairs_within_threshold": len(close_approaches),
+        "pairs_within_threshold": total_within_threshold,
+        "pairs_reported": len(close_approaches),
         "broad_phase_ms": round(tree_ms, 3),
         "wall_time_ms": round(wall_ms, 3),
         "close_approaches": close_approaches,

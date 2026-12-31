@@ -171,3 +171,33 @@ def test_fastapi_endpoints_smoke():
     assert sfb["counts"]["synthetic_propagated"] == 50_000
     assert sfb["counts"]["rendered"] == 50_000
     assert len(sfb["positions_f32_b64"]) > 100_000
+
+
+def test_screen_proximity_handles_non_finite_and_reports_total_matches():
+    # Fewer than two finite rows should return NO_PAIRS cleanly instead of crashing cKDTree
+    r_bad = np.array([[7000.0, 0.0, 0.0], [np.nan, 0.0, 0.0]])
+    v_bad = np.array([[0.0, 7.5, 0.0], [0.0, 7.5, 0.0]])
+    res_bad = screen_proximity_epoch(["A", "B"], r_bad, v_bad, threshold_km=5.0)
+    assert res_bad["status"] == "NO_PAIRS"
+    assert res_bad["objects_screened"] == 1
+    assert res_bad["objects_skipped_non_finite"] == 1
+    assert res_bad["pairs_within_threshold"] == 0
+    assert res_bad["pairs_reported"] == 0
+
+    # Shape mismatch must raise ValueError explicitly
+    with pytest.raises(ValueError, match="share shape"):
+        screen_proximity_epoch(["A", "B"], r_bad, v_bad[:1], threshold_km=5.0)
+
+    # Three co-located objects create 3 pairs within threshold; capping reported at 1 must preserve total=3
+    r_cluster = np.array([[7000.0, 0.0, 0.0], [7000.5, 0.0, 0.0], [7001.0, 0.0, 0.0]])
+    v_cluster = np.zeros((3, 3))
+    res_capped = screen_proximity_epoch(["A", "B", "C"], r_cluster, v_cluster, threshold_km=5.0, max_reported_pairs=1)
+    assert res_capped["pairs_within_threshold"] == 3
+    assert res_capped["pairs_reported"] == 1
+    assert len(res_capped["close_approaches"]) == 1
+
+    # Negative max_reported_pairs must clamp to 0 rather than slicing from the end
+    res_neg = screen_proximity_epoch(["A", "B", "C"], r_cluster, v_cluster, threshold_km=5.0, max_reported_pairs=-1)
+    assert res_neg["pairs_within_threshold"] == 3
+    assert res_neg["pairs_reported"] == 0
+    assert res_neg["close_approaches"] == []
